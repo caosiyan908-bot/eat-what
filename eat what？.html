@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <meta name="format-detection" content="telephone=no,email=no,address=no">
+  <title>大转盘 - 分享版</title>
+
+  <style>
+    body { margin:0; font-family: "微软雅黑", "PingFang SC", Arial, sans-serif; background:#f5f7fb; color:#222; display:flex; flex-direction:column; align-items:center; }
+    .wrap { width:100%; max-width:420px; padding:12px; box-sizing:border-box; }
+    .controls { display:flex; gap:8px; align-items:center; justify-content:center; margin-bottom:10px; flex-wrap:wrap;}
+    .controls label{display:flex; align-items:center; gap:6px; font-size:14px;}
+    button { background:#3b82f6; color:#fff; border:none; padding:10px 14px; border-radius:8px; font-size:16px; }
+    .canvas-wrap { width:100%; display:flex; justify-content:center; margin-top:6px; }
+    canvas { background:transparent; touch-action:none; }
+    .result { margin-top:12px; text-align:center; font-size:18px; color:#1e293b; min-height:28px; }
+    .footer-note { margin-top:10px; font-size:12px; color:#666; text-align:center; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h2 style="text-align:center; margin:8px 0;">大转盘（分享版）</h2>
+
+    <div class="controls">
+      <label><input id="chkDelivery" type="checkbox" checked/> 接受 外卖</label>
+      <label><input id="chkEatout" type="checkbox" /> 接受 出去吃</label>
+      <button id="btnApply">应用并更新转盘</button>
+    </div>
+
+    <div class="canvas-wrap">
+      <canvas id="wheel" width="380" height="380"></canvas>
+    </div>
+
+    <div style="display:flex; justify-content:center; gap:8px; margin-top:8px;">
+      <button id="btnStart">开始抽取</button>
+      <button id="btnReset">重置</button>
+    </div>
+
+    <div class="result" id="resultText"></div>
+    <div class="footer-note">分享链接可在微信内打开（使用 HTTPS）</div>
+  </div>
+
+<script>
+/* ====== 可修改的基础项 ====== */
+const BASE_OPTIONS = ["荔天","实验","听荔","听山","凯风","南区"];
+const COLORS = ["#FF9999","#FFCC99","#FFFF99","#CCFF99","#99FFCC","#99CCFF","#CC99FF","#FFCCFF"];
+/* ============================ */
+
+const canvas = document.getElementById('wheel');
+const ctx = canvas.getContext('2d');
+const cx = canvas.width/2, cy = canvas.height/2, R = 150;
+
+let options = [];
+let angle = 0;
+let spinning = false;
+
+// DOM
+const chkDelivery = document.getElementById('chkDelivery');
+const chkEatout = document.getElementById('chkEatout');
+const btnApply = document.getElementById('btnApply');
+const btnStart = document.getElementById('btnStart');
+const btnReset = document.getElementById('btnReset');
+const resultText = document.getElementById('resultText');
+
+/* 生成选项 */
+function updateOptionsFromChecks(){
+  const arr = BASE_OPTIONS.slice();
+  if (chkDelivery.checked) arr.push("外卖");
+  if (chkEatout.checked) arr.push("出去吃");
+  options = arr;
+  resultText.textContent = "";
+  draw();
+}
+
+/* 绘制转盘（无指针版本） */
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  const n = options.length;
+  if(n===0) return;
+  const arc = 360/n;
+
+  for(let i=0;i<n;i++){
+    const start = (angle + i*arc) * Math.PI/180;
+    const end = (angle + (i+1)*arc) * Math.PI/180;
+
+    ctx.beginPath();
+    ctx.moveTo(cx,cy);
+    ctx.arc(cx,cy,R,start,end,false);
+    ctx.closePath();
+    ctx.fillStyle = COLORS[i % COLORS.length];
+    ctx.fill();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // 文本
+    const mid = (angle + (i+0.5)*arc) * Math.PI/180;
+    const tx = cx + Math.cos(mid) * (R*0.62);
+    const ty = cy + Math.sin(mid) * (R*0.62);
+    ctx.fillStyle = "#111";
+    ctx.font = "bold 14px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(options[i], tx, ty);
+  }
+
+  // 中心白圈
+  ctx.beginPath();
+  ctx.arc(cx,cy,36,0,Math.PI*2);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.strokeStyle="#ddd";
+  ctx.stroke();
+}
+
+/* ease-out cubic */
+function easeOutCubic(t){ return 1 - Math.pow(1 - t, 3); }
+
+/* 开始旋转（无指针逻辑） */
+function startSpin(){
+  if(spinning) return;
+  if(options.length===0){ resultText.textContent="请先选择选项"; return; }
+
+  spinning = true;
+  btnStart.disabled = true;
+  btnApply.disabled = true;
+  btnReset.disabled = true;
+  resultText.textContent = "转动中...";
+
+  const n = options.length;
+  const arc = 360/n;
+
+  // 随机选中扇区
+  const targetIndex = Math.floor(Math.random()*n);
+  const pointerAngle = 270; // 虚拟指针角度（但没有指针绘制）
+  const desiredRelative = targetIndex * arc + arc/2;
+
+  let finalWheelAngle = (pointerAngle - desiredRelative) % 360;
+  if(finalWheelAngle < 0) finalWheelAngle += 360;
+
+  const fullRotations = Math.floor(Math.random()*3)+3; // 3–5 圈
+  const currentAngleMod = ((angle % 360) + 360) % 360;
+  let delta = ((finalWheelAngle - currentAngleMod) + 360) % 360;
+  delta += fullRotations * 360;
+
+  const duration = Math.random()*1.4 + 2.6; // 2.6 – 4s
+  const start = performance.now();
+  const startAngle = angle;
+
+  function frame(now){
+    const t = (now - start)/1000;
+    if(t >= duration){
+      angle = (startAngle + delta) % 360;
+      draw();
+      resultText.textContent = "结果：" + options[targetIndex];
+      spinning = false;
+      btnStart.disabled = false;
+      btnApply.disabled = false;
+      btnReset.disabled = false;
+      return;
+    }
+    const eased = easeOutCubic(t / duration);
+    angle = (startAngle + delta * eased) % 360;
+    draw();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+btnApply.addEventListener('click', updateOptionsFromChecks);
+btnStart.addEventListener('click', startSpin);
+btnReset.addEventListener('click', ()=>{
+  chkDelivery.checked = true;
+  chkEatout.checked = false;
+  updateOptionsFromChecks();
+});
+
+updateOptionsFromChecks();
+</script>
+</body>
+</html>
